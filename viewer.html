@@ -17,6 +17,7 @@
     ws.binaryType = 'blob';
     const img = document.getElementById('screen');
     const status = document.getElementById('status');
+    let lastUrl = null;
 
     ws.onopen = () => status.textContent = '✅ connected';
     ws.onclose = () => status.textContent = '❌ disconnected';
@@ -24,8 +25,9 @@
 
     ws.onmessage = (ev) => {
         if (ev.data instanceof Blob) {
+            if (lastUrl) URL.revokeObjectURL(lastUrl);
             const url = URL.createObjectURL(ev.data);
-            img.onload = () => URL.revokeObjectURL(url);
+            lastUrl = url;
             img.src = url;
         }
     };
