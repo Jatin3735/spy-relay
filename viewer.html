@@ -12,7 +12,7 @@
 <div id="status">connecting...</div>
 <img id="screen" />
 <script>
-    const RELAY = 'ws://localhost:9000/?role=viewer&device=jatin-phone&token=jatin-spy-secret-123';
+    const RELAY = 'wss://spy-relay.onrender.com/?role=viewer&device=jatin-phone&token=jatin-spy-secret-123';
     const ws = new WebSocket(RELAY);
     ws.binaryType = 'blob';
     const img = document.getElementById('screen');

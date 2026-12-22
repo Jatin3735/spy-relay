@@ -1,6 +1,6 @@
 const { WebSocketServer } = require('ws');
 
-const PORT = 9000;
+const PORT = process.env.PORT || 9000;
 const SECRET = 'jatin-spy-secret-123';
 
 const wss = new WebSocketServer({ port: PORT });
@@ -20,6 +20,8 @@ wss.on('connection', (ws, req) => {
     return;
   }
 
+  ws.on('error', () => {});
+
   if (role === 'phone') {
     phones.set(deviceId, ws);
     console.log(`[phone] connected: ${deviceId}`);
@@ -28,7 +30,9 @@ wss.on('connection', (ws, req) => {
       const set = viewers.get(deviceId);
       if (!set) return;
       for (const v of set) {
-        if (v.readyState === 1) v.send(data);
+        if (v.readyState === 1) {
+          try { v.send(data); } catch (_) {}
+        }
       }
     });
 
@@ -44,11 +48,14 @@ wss.on('connection', (ws, req) => {
 
     ws.on('message', (data) => {
       const phone = phones.get(deviceId);
-      if (phone && phone.readyState === 1) phone.send(data);
+      if (phone && phone.readyState === 1) {
+        try { phone.send(data); } catch (_) {}
+      }
     });
 
     ws.on('close', () => {
       viewers.get(deviceId)?.delete(ws);
+      console.log(`[viewer] disconnected: ${deviceId}`);
     });
   } else {
     ws.close(1008, 'Unknown role');
