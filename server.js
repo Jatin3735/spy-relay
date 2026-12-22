@@ -1,0 +1,56 @@
+const { WebSocketServer } = require('ws');
+
+const PORT = 9000;
+const SECRET = 'jatin-spy-secret-123';
+
+const wss = new WebSocketServer({ port: PORT });
+const phones = new Map();
+const viewers = new Map();
+
+console.log(`Relay server listening on port ${PORT}`);
+
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url, 'http://localhost');
+  const role = url.searchParams.get('role');
+  const deviceId = url.searchParams.get('device') || 'default';
+  const auth = url.searchParams.get('token');
+
+  if (auth !== SECRET) {
+    ws.close(1008, 'Unauthorized');
+    return;
+  }
+
+  if (role === 'phone') {
+    phones.set(deviceId, ws);
+    console.log(`[phone] connected: ${deviceId}`);
+
+    ws.on('message', (data) => {
+      const set = viewers.get(deviceId);
+      if (!set) return;
+      for (const v of set) {
+        if (v.readyState === 1) v.send(data);
+      }
+    });
+
+    ws.on('close', () => {
+      if (phones.get(deviceId) === ws) phones.delete(deviceId);
+      console.log(`[phone] disconnected: ${deviceId}`);
+    });
+
+  } else if (role === 'viewer') {
+    if (!viewers.has(deviceId)) viewers.set(deviceId, new Set());
+    viewers.get(deviceId).add(ws);
+    console.log(`[viewer] connected: ${deviceId}`);
+
+    ws.on('message', (data) => {
+      const phone = phones.get(deviceId);
+      if (phone && phone.readyState === 1) phone.send(data);
+    });
+
+    ws.on('close', () => {
+      viewers.get(deviceId)?.delete(ws);
+    });
+  } else {
+    ws.close(1008, 'Unknown role');
+  }
+});
