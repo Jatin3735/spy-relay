@@ -3,25 +3,59 @@
 <head>
     <title>spy viewer</title>
     <style>
-        body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; font-family:sans-serif; }
+        * { box-sizing: border-box; }
+        body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; font-family:sans-serif; overflow:hidden; }
         #screenWrap { position:relative; display:inline-block; }
-        img { max-width:100%; max-height:100vh; display:block; cursor:crosshair; user-select:none; -webkit-user-drag:none; }
-        #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:14px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; z-index:10; }
-        #controls { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:8px; background:rgba(0,0,0,0.7); padding:8px; border-radius:8px; z-index:10; }
-        #controls button { padding:8px 14px; border:none; border-radius:6px; background:#333; color:#fff; cursor:pointer; font-size:14px; }
-        #controls button:hover { background:#555; }
+        img { max-width:100%; max-height:100vh; display:block; cursor:crosshair; user-select:none; -webkit-user-drag:none; touch-action:none; }
+
+        #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; z-index:20; }
+
+        /* Floating menu button */
+        #menuBtn {
+            position:fixed; right:16px; bottom:16px; z-index:30;
+            width:48px; height:48px; border-radius:50%;
+            background:rgba(40,40,40,0.9); color:#fff; font-size:22px;
+            border:1px solid #444; cursor:pointer;
+            display:flex; align-items:center; justify-content:center;
+            box-shadow:0 2px 8px rgba(0,0,0,0.5);
+            transition:transform 0.15s;
+        }
+        #menuBtn:hover { background:#333; }
+        #menuBtn:active { transform:scale(0.92); }
+
+        /* Popup menu */
+        #menuPanel {
+            position:fixed; right:16px; bottom:76px; z-index:30;
+            background:rgba(25,25,25,0.95); border:1px solid #444;
+            border-radius:12px; padding:8px;
+            display:flex; flex-direction:column; gap:6px;
+            box-shadow:0 4px 16px rgba(0,0,0,0.6);
+            opacity:0; transform:translateY(8px); pointer-events:none;
+            transition:opacity 0.15s, transform 0.15s;
+        }
+        #menuPanel.open { opacity:1; transform:translateY(0); pointer-events:auto; }
+        #menuPanel button {
+            padding:10px 16px; border:none; border-radius:8px;
+            background:#2a2a2a; color:#eee; font-size:14px;
+            cursor:pointer; text-align:left; display:flex; gap:8px; align-items:center;
+            white-space:nowrap;
+        }
+        #menuPanel button:hover { background:#444; }
     </style>
 </head>
 <body>
+
 <div id="status">connecting...</div>
-<div id="screenWrap">
-    <img id="screen" />
+<img id="screen" />
+
+<!-- Floating menu button -->
+<button id="menuBtn" title="Menu">☰</button>
+<div id="menuPanel">
+    <button id="btnBack">◀ Back</button>
+    <button id="btnHome">⌂ Home</button>
+    <button id="btnRecents">☰ Recents</button>
 </div>
-<div id="controls">
-    <button onclick="sendEvent({type:'back'})">◀ Back</button>
-    <button onclick="sendEvent({type:'home'})">⌂ Home</button>
-    <button onclick="sendEvent({type:'recents'})">☰ Recents</button>
-</div>
+
 <script>
     const RELAY = 'wss://spy-relay.onrender.com/?role=viewer&device=jatin-phone&token=jatin-spy-secret-123';
     const ws = new WebSocket(RELAY);
@@ -60,25 +94,74 @@
         };
     }
 
-    img.addEventListener('click', (ev) => {
-        const {x, y} = mapCoords(ev);
-        sendEvent({type: 'tap', x, y});
+    // ---- Menu toggle ----
+    const menuBtn = document.getElementById('menuBtn');
+    const menuPanel = document.getElementById('menuPanel');
+    menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        menuPanel.classList.toggle('open');
     });
-
-    let dragStart = null;
-    img.addEventListener('mousedown', (ev) => {
-        dragStart = mapCoords(ev);
-    });
-    img.addEventListener('mouseup', (ev) => {
-        if (!dragStart) return;
-        const end = mapCoords(ev);
-        const dist = Math.hypot(end.x - dragStart.x, end.y - dragStart.y);
-        if (dist > 30) {
-            sendEvent({type: 'swipe', x1: dragStart.x, y1: dragStart.y, x2: end.x, y2: end.y, ms: 200});
+    document.addEventListener('click', (e) => {
+        if (!menuPanel.contains(e.target) && e.target !== menuBtn) {
+            menuPanel.classList.remove('open');
         }
-        dragStart = null;
+    });
+    document.getElementById('btnBack').addEventListener('click', () => { sendEvent({type:'back'}); menuPanel.classList.remove('open'); });
+    document.getElementById('btnHome').addEventListener('click', () => { sendEvent({type:'home'}); menuPanel.classList.remove('open'); });
+    document.getElementById('btnRecents').addEventListener('click', () => { sendEvent({type:'recents'}); menuPanel.classList.remove('open'); });
+
+    // ---- Touch/Pointer gestures on screen ----
+    let pointerDown = null;
+    let moved = false;
+    const MOVE_THRESHOLD = 15;
+
+    img.addEventListener('pointerdown', (ev) => {
+        img.setPointerCapture(ev.pointerId);
+        pointerDown = mapCoords(ev);
+        moved = false;
     });
 
+    img.addEventListener('pointermove', (ev) => {
+        if (!pointerDown) return;
+        const p = mapCoords(ev);
+        const dist = Math.hypot(p.x - pointerDown.x, p.y - pointerDown.y);
+        if (dist > MOVE_THRESHOLD) moved = true;
+    });
+
+    img.addEventListener('pointerup', (ev) => {
+        if (!pointerDown) return;
+        const end = mapCoords(ev);
+        const dist = Math.hypot(end.x - pointerDown.x, end.y - pointerDown.y);
+
+        if (!moved || dist < MOVE_THRESHOLD) {
+            // Tap
+            sendEvent({type: 'tap', x: end.x, y: end.y});
+        } else {
+            // Swipe / scroll
+            const vertical = Math.abs(end.y - pointerDown.y) > Math.abs(end.x - pointerDown.x);
+            if (vertical) {
+                // Scroll (flick style)
+                sendEvent({
+                    type: 'scroll',
+                    x1: pointerDown.x, y1: pointerDown.y,
+                    x2: end.x, y2: end.y,
+                    ms: 120
+                });
+            } else {
+                sendEvent({
+                    type: 'swipe',
+                    x1: pointerDown.x, y1: pointerDown.y,
+                    x2: end.x, y2: end.y,
+                    ms: 200
+                });
+            }
+        }
+        pointerDown = null;
+    });
+
+    img.addEventListener('pointercancel', () => { pointerDown = null; });
+
+    // Long press (right-click)
     img.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
         const {x, y} = mapCoords(ev);

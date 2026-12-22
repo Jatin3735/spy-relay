@@ -26,12 +26,12 @@ wss.on('connection', (ws, req) => {
     phones.set(deviceId, ws);
     console.log(`[phone] connected: ${deviceId}`);
 
-    ws.on('message', (data) => {
+    ws.on('message', (data, isBinary) => {
       const set = viewers.get(deviceId);
       if (!set) return;
       for (const v of set) {
         if (v.readyState === 1) {
-          try { v.send(data); } catch (_) {}
+          try { v.send(data, { binary: isBinary }); } catch (_) {}
         }
       }
     });
@@ -46,10 +46,11 @@ wss.on('connection', (ws, req) => {
     viewers.get(deviceId).add(ws);
     console.log(`[viewer] connected: ${deviceId}`);
 
-    ws.on('message', (data) => {
+    ws.on('message', (data, isBinary) => {
       const phone = phones.get(deviceId);
+      console.log(`[viewer->phone] ${data.toString()}`);
       if (phone && phone.readyState === 1) {
-        try { phone.send(data); } catch (_) {}
+        try { phone.send(data, { binary: isBinary }); } catch (_) {}
       }
     });
 
