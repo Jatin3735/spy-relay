@@ -3,14 +3,25 @@
 <head>
     <title>spy viewer</title>
     <style>
-        body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; }
-        img { max-width:100%; max-height:100vh; }
-        #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:14px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; }
+        body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; font-family:sans-serif; }
+        #screenWrap { position:relative; display:inline-block; }
+        img { max-width:100%; max-height:100vh; display:block; cursor:crosshair; user-select:none; -webkit-user-drag:none; }
+        #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:14px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; z-index:10; }
+        #controls { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:8px; background:rgba(0,0,0,0.7); padding:8px; border-radius:8px; z-index:10; }
+        #controls button { padding:8px 14px; border:none; border-radius:6px; background:#333; color:#fff; cursor:pointer; font-size:14px; }
+        #controls button:hover { background:#555; }
     </style>
 </head>
 <body>
 <div id="status">connecting...</div>
-<img id="screen" />
+<div id="screenWrap">
+    <img id="screen" />
+</div>
+<div id="controls">
+    <button onclick="sendEvent({type:'back'})">◀ Back</button>
+    <button onclick="sendEvent({type:'home'})">⌂ Home</button>
+    <button onclick="sendEvent({type:'recents'})">☰ Recents</button>
+</div>
 <script>
     const RELAY = 'wss://spy-relay.onrender.com/?role=viewer&device=jatin-phone&token=jatin-spy-secret-123';
     const ws = new WebSocket(RELAY);
@@ -18,6 +29,9 @@
     const img = document.getElementById('screen');
     const status = document.getElementById('status');
     let lastUrl = null;
+
+    const PHONE_W = 1080;
+    const PHONE_H = 2400;
 
     ws.onopen = () => status.textContent = '✅ connected';
     ws.onclose = () => status.textContent = '❌ disconnected';
@@ -31,6 +45,45 @@
             img.src = url;
         }
     };
+
+    function sendEvent(obj) {
+        if (ws.readyState === 1) ws.send(JSON.stringify(obj));
+    }
+
+    function mapCoords(ev) {
+        const rect = img.getBoundingClientRect();
+        const scaleX = PHONE_W / rect.width;
+        const scaleY = PHONE_H / rect.height;
+        return {
+            x: Math.round((ev.clientX - rect.left) * scaleX),
+            y: Math.round((ev.clientY - rect.top) * scaleY)
+        };
+    }
+
+    img.addEventListener('click', (ev) => {
+        const {x, y} = mapCoords(ev);
+        sendEvent({type: 'tap', x, y});
+    });
+
+    let dragStart = null;
+    img.addEventListener('mousedown', (ev) => {
+        dragStart = mapCoords(ev);
+    });
+    img.addEventListener('mouseup', (ev) => {
+        if (!dragStart) return;
+        const end = mapCoords(ev);
+        const dist = Math.hypot(end.x - dragStart.x, end.y - dragStart.y);
+        if (dist > 30) {
+            sendEvent({type: 'swipe', x1: dragStart.x, y1: dragStart.y, x2: end.x, y2: end.y, ms: 200});
+        }
+        dragStart = null;
+    });
+
+    img.addEventListener('contextmenu', (ev) => {
+        ev.preventDefault();
+        const {x, y} = mapCoords(ev);
+        sendEvent({type: 'longpress', x, y});
+    });
 </script>
 </body>
 </html>
