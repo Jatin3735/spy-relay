@@ -7,10 +7,20 @@
         body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; font-family:sans-serif; overflow:hidden; }
         #screenWrap { position:relative; display:inline-block; }
         img { max-width:100%; max-height:100vh; display:block; cursor:crosshair; user-select:none; -webkit-user-drag:none; touch-action:none; }
-
         #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; z-index:20; }
 
-        /* Floating menu button */
+        #topBar {
+            position:fixed; top:10px; right:10px; z-index:30;
+            display:flex; gap:8px;
+        }
+        #topBar button {
+            padding:8px 14px; border:none; border-radius:8px;
+            background:#1e88e5; color:#fff; cursor:pointer; font-size:13px;
+            box-shadow:0 2px 8px rgba(0,0,0,0.5);
+        }
+        #topBar button.stop { background:#e53935; }
+        #topBar button:hover { opacity:0.85; }
+
         #menuBtn {
             position:fixed; right:16px; bottom:16px; z-index:30;
             width:48px; height:48px; border-radius:50%;
@@ -18,12 +28,8 @@
             border:1px solid #444; cursor:pointer;
             display:flex; align-items:center; justify-content:center;
             box-shadow:0 2px 8px rgba(0,0,0,0.5);
-            transition:transform 0.15s;
         }
         #menuBtn:hover { background:#333; }
-        #menuBtn:active { transform:scale(0.92); }
-
-        /* Popup menu */
         #menuPanel {
             position:fixed; right:16px; bottom:76px; z-index:30;
             background:rgba(25,25,25,0.95); border:1px solid #444;
@@ -46,9 +52,14 @@
 <body>
 
 <div id="status">connecting...</div>
+
+<div id="topBar">
+    <button id="btnStart">▶ Start Capture</button>
+    <button id="btnStop" class="stop">■ Stop Capture</button>
+</div>
+
 <img id="screen" />
 
-<!-- Floating menu button -->
 <button id="menuBtn" title="Menu">☰</button>
 <div id="menuPanel">
     <button id="btnBack">◀ Back</button>
@@ -94,7 +105,17 @@
         };
     }
 
-    // ---- Menu toggle ----
+    // Start / Stop capture commands
+    document.getElementById('btnStart').addEventListener('click', () => {
+        sendEvent({type: 'start_capture'});
+        status.textContent = '→ start_capture sent';
+    });
+    document.getElementById('btnStop').addEventListener('click', () => {
+        sendEvent({type: 'stop_capture'});
+        status.textContent = '→ stop_capture sent';
+    });
+
+    // Menu
     const menuBtn = document.getElementById('menuBtn');
     const menuPanel = document.getElementById('menuPanel');
     menuBtn.addEventListener('click', (e) => {
@@ -110,7 +131,7 @@
     document.getElementById('btnHome').addEventListener('click', () => { sendEvent({type:'home'}); menuPanel.classList.remove('open'); });
     document.getElementById('btnRecents').addEventListener('click', () => { sendEvent({type:'recents'}); menuPanel.classList.remove('open'); });
 
-    // ---- Touch/Pointer gestures on screen ----
+    // Pointer gestures
     let pointerDown = null;
     let moved = false;
     const MOVE_THRESHOLD = 15;
@@ -134,26 +155,13 @@
         const dist = Math.hypot(end.x - pointerDown.x, end.y - pointerDown.y);
 
         if (!moved || dist < MOVE_THRESHOLD) {
-            // Tap
             sendEvent({type: 'tap', x: end.x, y: end.y});
         } else {
-            // Swipe / scroll
             const vertical = Math.abs(end.y - pointerDown.y) > Math.abs(end.x - pointerDown.x);
             if (vertical) {
-                // Scroll (flick style)
-                sendEvent({
-                    type: 'scroll',
-                    x1: pointerDown.x, y1: pointerDown.y,
-                    x2: end.x, y2: end.y,
-                    ms: 120
-                });
+                sendEvent({type: 'scroll', x1: pointerDown.x, y1: pointerDown.y, x2: end.x, y2: end.y, ms: 120});
             } else {
-                sendEvent({
-                    type: 'swipe',
-                    x1: pointerDown.x, y1: pointerDown.y,
-                    x2: end.x, y2: end.y,
-                    ms: 200
-                });
+                sendEvent({type: 'swipe', x1: pointerDown.x, y1: pointerDown.y, x2: end.x, y2: end.y, ms: 200});
             }
         }
         pointerDown = null;
@@ -161,7 +169,6 @@
 
     img.addEventListener('pointercancel', () => { pointerDown = null; });
 
-    // Long press (right-click)
     img.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
         const {x, y} = mapCoords(ev);
