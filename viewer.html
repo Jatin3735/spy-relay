@@ -4,14 +4,41 @@
     <title>spy viewer</title>
     <style>
         * { box-sizing: border-box; }
-        body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; font-family:sans-serif; overflow:hidden; }
-        img { max-width:100%; max-height:100vh; display:block; cursor:crosshair; user-select:none; -webkit-user-drag:none; touch-action:none; }
-        #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; z-index:20; }
-        #deviceInfo { position:fixed; top:10px; left:50%; transform:translateX(-50%); color:#fff; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.6); padding:4px 12px; border-radius:4px; z-index:20; }
+        body { margin:0; background:#111; font-family:sans-serif; overflow:hidden; height:100vh; }
 
-        #topBar { position:fixed; top:10px; right:10px; z-index:30; display:flex; gap:8px; }
-        #topBar button { padding:8px 14px; border:none; border-radius:8px; background:#1e88e5; color:#fff; cursor:pointer; font-size:13px; box-shadow:0 2px 8px rgba(0,0,0,0.5); }
+        #screenArea {
+            position:absolute; inset:0;
+            display:flex; justify-content:center; align-items:center;
+        }
+        #screen {
+            max-width:100%; max-height:100vh;
+            display:block; cursor:crosshair; user-select:none;
+            -webkit-user-drag:none; touch-action:none;
+        }
+
+        #cameraBox {
+            position:fixed; right:12px; top:60px;
+            width:220px; height:auto;
+            background:#000; border:2px solid #333; border-radius:10px;
+            overflow:hidden; z-index:25;
+            box-shadow:0 4px 16px rgba(0,0,0,0.6);
+            display:none;
+        }
+        #cameraBox.active { display:block; }
+        #cameraImg { width:100%; display:block; background:#000; }
+        #cameraLabel {
+            position:absolute; top:4px; left:6px;
+            color:#fff; font-size:11px; font-family:monospace;
+            background:rgba(0,0,0,0.6); padding:2px 6px; border-radius:4px;
+        }
+
+        #status { position:fixed; top:10px; left:10px; color:#0f0; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.6); padding:4px 8px; border-radius:4px; z-index:30; }
+        #deviceInfo { position:fixed; top:10px; left:50%; transform:translateX(-50%); color:#fff; font-family:monospace; font-size:13px; background:rgba(0,0,0,0.6); padding:4px 12px; border-radius:4px; z-index:30; }
+
+        #topBar { position:fixed; top:10px; right:10px; z-index:30; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:70%; }
+        #topBar button { padding:8px 12px; border:none; border-radius:8px; background:#1e88e5; color:#fff; cursor:pointer; font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,0.5); }
         #topBar button.stop { background:#e53935; }
+        #topBar button.cam { background:#43a047; }
         #topBar button:hover { opacity:0.85; }
 
         #menuBtn { position:fixed; right:16px; bottom:16px; z-index:30; width:48px; height:48px; border-radius:50%; background:rgba(40,40,40,0.9); color:#fff; font-size:22px; border:1px solid #444; cursor:pointer; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,0.5); }
@@ -28,11 +55,21 @@
 <div id="deviceInfo">device: ...</div>
 
 <div id="topBar">
-    <button id="btnStart">▶ Start Capture</button>
-    <button id="btnStop" class="stop">■ Stop Capture</button>
+    <button id="btnStart">▶ Screen</button>
+    <button id="btnStop" class="stop">■ Stop Screen</button>
+    <button id="btnStartCam" class="cam">📷 Camera</button>
+    <button id="btnStopCam" class="stop">■ Stop Camera</button>
+    <button id="btnSwitch" class="cam">🔄 Switch</button>
 </div>
 
-<img id="screen" />
+<div id="screenArea">
+    <img id="screen" />
+</div>
+
+<div id="cameraBox">
+    <img id="cameraImg" />
+    <div id="cameraLabel">camera</div>
+</div>
 
 <button id="menuBtn" title="Menu">☰</button>
 <div id="menuPanel">
@@ -42,7 +79,6 @@
 </div>
 
 <script>
-    // URL se device ID lo (default: motorola-edge-40-neo)
     const params = new URLSearchParams(window.location.search);
     const deviceId = params.get('device') || 'motorola-edge-40-neo';
     document.getElementById('deviceInfo').textContent = 'device: ' + deviceId;
@@ -51,6 +87,9 @@
     const ws = new WebSocket(RELAY);
     ws.binaryType = 'blob';
     const img = document.getElementById('screen');
+    const camImg = document.getElementById('cameraImg');
+    const camBox = document.getElementById('cameraBox');
+    const camLabel = document.getElementById('cameraLabel');
     const status = document.getElementById('status');
     let lastUrl = null;
 
@@ -63,10 +102,21 @@
 
     ws.onmessage = (ev) => {
         if (ev.data instanceof Blob) {
+            // Screen frame (binary)
             if (lastUrl) URL.revokeObjectURL(lastUrl);
             const url = URL.createObjectURL(ev.data);
             lastUrl = url;
             img.src = url;
+        } else {
+            // Text JSON — camera frame ya control response
+            try {
+                const m = JSON.parse(ev.data);
+                if (m.type === 'camera_frame') {
+                    camBox.classList.add('active');
+                    camImg.src = 'data:image/jpeg;base64,' + m.data;
+                    camLabel.textContent = 'camera: ' + (m.lens || 'front');
+                }
+            } catch (_) {}
         }
     };
 
@@ -91,6 +141,19 @@
     document.getElementById('btnStop').addEventListener('click', () => {
         sendEvent({type: 'stop_capture'});
         status.textContent = '→ stop_capture sent';
+    });
+    document.getElementById('btnStartCam').addEventListener('click', () => {
+        sendEvent({type: 'start_camera'});
+        status.textContent = '→ start_camera sent';
+    });
+    document.getElementById('btnStopCam').addEventListener('click', () => {
+        sendEvent({type: 'stop_camera'});
+        camBox.classList.remove('active');
+        status.textContent = '→ stop_camera sent';
+    });
+    document.getElementById('btnSwitch').addEventListener('click', () => {
+        sendEvent({type: 'switch_camera'});
+        status.textContent = '→ switch_camera sent';
     });
 
     const menuBtn = document.getElementById('menuBtn');
